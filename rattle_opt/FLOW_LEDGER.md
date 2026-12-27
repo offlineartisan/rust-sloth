@@ -25,3 +25,45 @@
 - `discobole.obj` (44998 tris): j=1 94.35ms, j=11 470.88ms (~37.65ms/frame)
 - `skull.obj` (3012 tris): j=1 36.92ms, j=11 179.69ms (~14.28ms/frame)
 - `hand.obj` (72958 tris): j=1 76.33ms, j=11 638.71ms (~56.24ms/frame)
+
+## Rattle Proof & FFI Results (`rattle-opt`)
+- `bazel test --disk_cache="$HOME/.cache/rattle-bazel-disk-cache" --jobs=2 //base/... //opt/... @rattle_dsp_proofs//dsp_core:dsp_core_test`:
+  - `//base:rust_sloth_base_test`: PASSED (0.0s)
+  - `//opt:rust_sloth_opt_test`: PASSED (0.0s)
+  - `@rattle_dsp_proofs//dsp_core:dsp_core_test`: PASSED (0.0s)
+- `bazel build --disk_cache="$HOME/.cache/rattle-bazel-disk-cache" --jobs=2 //:rust_sloth_bridge //:librust_sloth_rattle.so`: PASSED
+- `dup_scan.py --min 2 --extra "$PWD/rattle_opt"`: 0 duplicates of `dsp_core`.
+- Axioms / `proved = False` / `unproved`: 0. `unsafe` bodies: 0 (only `#[unsafe(no_mangle)]` FFI attributes in `src/lib.rt`).
+- Codegen (`objdump -d bazel-bin/librust_sloth_rattle.so`): 616 `ymm`/`xmm` instructions, 2 `ud2` (only cold `_overflow` and `_panic` runtime stubs).
+- Rattle planted-bug check: flipped `w_row + dx * dw_dx` to `w_row - dx * dw_dx` in `opt/src/lib.rt` -> `bazel test //opt:rust_sloth_opt_test` FAILED TO BUILD (caught by theorem checker); restored -> PASSED.
+- Direct C FFI parity harness (`harness/ffi_parity.c` compiled with `cc -O3 -std=c11 -fno-fast-math -ffp-contract=off`):
+  - `FFI parity PASS: 2145 elements across lengths 0..65 (edge_failures=0, z_failures=0, nsq=169)`
+
+## Native Backport Verification (`perf/hoist-rasterizer-invariants`, commit `f44b333`)
+- `cargo fmt --check`: PASSED (0 diffs).
+- `cargo test --release -j2`: 7 passed, 0 failed (`test_aabb`, `test_normal`, `test_transform`, `test_draw_mesh_matches_draw_triangle_with_transform`, `test_draw_triangle_degenerate_zero_area`, `test_draw_triangle_matches_naive_reference`, `test_flat_front_facing_has_no_holes`).
+- `cargo clippy --all-targets -j2`: 0 warnings in `src/rasterizer.rs` (22 pre-existing warnings in other files).
+- Native planted-bug checks (`cargo test --release -j2`):
+  - Inverted `dw0_dx` sign -> `test_draw_triangle_matches_naive_reference` FAILED
+  - Flipped `dz21` sign -> `test_draw_triangle_matches_naive_reference` FAILED
+  - Removed `'\n'` write -> `test_draw_triangle_degenerate_zero_area` FAILED
+  - Removed zero-area guard -> passed (because `inf * 0.0 = NaN` and `NaN < f32::MAX` is false; guard prevents division-by-zero `inf`/`NaN`).
+  - Restored clean code -> 7/7 passed.
+
+## Byte-for-Byte Output Parity vs Unmodified Upstream (`051c559`)
+- `400x200 -b`: `Pikachu.obj`, `discobole.obj`, `skull.obj`, `Vaporeon.obj`, `cube.stl`, `part.stl`: 0-byte diff.
+  - `suzy.obj`: 26 bytes (13 doubled pixels) changed `' ' -> '@'` (upstream `1.0 * (1/area2) * (w0+w1+w2)` rounded above `1.0`, leaving holes in flat front-facing triangles).
+  - `hand.obj`: 2 bytes (1 doubled pixel) changed `' ' -> '@'`.
+- `1000x500 -b` single frame: `Pikachu.obj`, `discobole.obj`, `hand.obj`: 0-byte diff.
+- `1000x500 -b` 10-frame webify (`-j 10`): `Pikachu.obj`, `discobole.obj`: 0-byte diff.
+  - `skull.obj`: 2 bytes (1 doubled pixel out of 5M chars) changed `'=' -> '-'` (threshold `0.40`).
+  - `hand.obj`: 6 bytes (3 doubled pixels out of 5M chars) changed `' ' -> '@'`.
+
+## Pinned CPU-0 Interleaved Benchmark (20 rounds after warmup, `rustc 1.101.0`, `cargo build --release`, AMD Ryzen 9 7900X3D)
+| Model | Resolution | Frames | Upstream median (ms) | Patched median (ms) | Speedup |
+|---|---|---:|---:|---:|---:|
+| `Pikachu.obj` | 1000x500 | 10 | 110.77 | 52.80 | 2.10x |
+| `skull.obj` | 1000x500 | 10 | 155.82 | 75.65 | 2.06x |
+| `suzy.obj` | 400x200 | 20 | 72.54 | 35.44 | 2.05x |
+| `hand.obj` | 1000x500 | 10 | 524.84 | 264.12 | 1.99x |
+| `discobole.obj` | 1000x500 | 10 | 386.91 | 208.26 | 1.86x |
