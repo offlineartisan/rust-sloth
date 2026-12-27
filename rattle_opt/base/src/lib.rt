@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: ISC
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally proved (`#![total]`, `proved = True`, 0 axioms, 0 `unsafe`) scalar base kernels
+//! modeling the software triangle rasterizer in `ecumene/rust-sloth` (`src/rasterizer.rs:30-93`).
+
+use dsp_core::{add32, dot3_fma32, mul32, sub32};
+
+ghost { from native.List use get_or };
+
+/// 2D signed double-area / edge function matching `src/rasterizer.rs:30-32`.
+#[inline(always)]
+pub fn orient_f32_scalar(ax: f32, ay: f32, bx: f32, by: f32, cx: f32, cy: f32) -> f32
+    ensures { specs.canonicalize result ≡ specs.orient32_spec ax ay bx by cx cy }
+{
+    sub32(mul32(sub32(bx, ax), sub32(cy, ay)), mul32(sub32(by, ay), sub32(cx, ax)))
+}
+
+/// Incremental edge-function evaluation along a scanline row.
+#[inline(always)]
+pub fn edge_step_f32_scalar(w_row: f32, dx: f32, dw_dx: f32) -> f32
+    ensures { specs.canonicalize result ≡ specs.edge_step32_spec w_row dx dw_dx }
+{
+    add32(w_row, mul32(dx, dw_dx))
+}
+
+/// Inside-triangle test matching `src/rasterizer.rs:75`.
+#[inline(always)]
+pub fn edge_inside_scalar(w0: f32, w1: f32, w2: f32) -> u32
+    ensures { result ≡ specs.edge_inside_flag w0 w1 w2 }
+{
+    let ok = ((0.0_f32 <= w0) & (0.0_f32 <= w1)) & (0.0_f32 <= w2);
+    if ok { 1u32 } else { 0u32 }
+}
+
+/// Scalar batch edge-function + inside-mask evaluation along a scanline row.
+pub fn edge_eval_step_batch_base(
+    w0_row: f32, w1_row: f32, w2_row: f32,
+    dw0_dx: f32, dw1_dx: f32, dw2_dx: f32,
+    dx: &[f32],
+    w0_out: &mut [f32],
+    w1_out: &mut [f32],
+    w2_out: &mut [f32],
+    inside_out: &mut [u32],
+)
+    requires {
+        (length w0_out.old ≡ length dx.now)
+        × (length w1_out.old ≡ length dx.now)
+        × (length w2_out.old ≡ length dx.now)
+        × (length inside_out.old ≡ length dx.now)
+    }
+    ensures len0 { length w0_out.new ≡ length dx.now }
+    ensures len1 { length w1_out.new ≡ length dx.now }
+    ensures len2 { length w2_out.new ≡ length dx.now }
+    ensures leni { length inside_out.new ≡ length dx.now }
+    ensures elems {
+        (k : ℕ) → k < length dx.now →
+            let r0 = specs.edge_step32_spec w0_row (specs.lane_f32 dx.now k) dw0_dx in
+            let r1 = specs.edge_step32_spec w1_row (specs.lane_f32 dx.now k) dw1_dx in
+            let r2 = specs.edge_step32_spec w2_row (specs.lane_f32 dx.now k) dw2_dx in
+            (specs.clane_f32 w0_out.new k ≡ r0)
+            × (specs.clane_f32 w1_out.new k ≡ r1)
+            × (specs.clane_f32 w2_out.new k ≡ r2)
+            × (get_or inside_out.new k 0 ≡ specs.edge_inside_flag r0 r1 r2)
+    }
+{
+    let n = dx.len();
+    let mut i: usize = 0;
+    'edge_base: while i < n {
+        let d = dx[i];
+        let w0 = edge_step_f32_scalar(w0_row, d, dw0_dx);
+        let w1 = edge_step_f32_scalar(w1_row, d, dw1_dx);
+        let w2 = edge_step_f32_scalar(w2_row, d, dw2_dx);
+        w0_out[i] = w0;
+        w1_out[i] = w1;
+        w2_out[i] = w2;
+        inside_out[i] = edge_inside_scalar(w0, w1, w2);
+        i += 1;
+    }
+}
+
+/// Depth interpolation matching `src/rasterizer.rs:77-79`.
+#[inline(always)]
+pub fn z_interp_f32_scalar(
+    v1z: f32, inv_a: f32, w1: f32, w2: f32, dz21: f32, dz31: f32,
+) -> f32
+    ensures { specs.canonicalize result ≡ specs.z_interp32_spec v1z inv_a w1 w2 dz21 dz31 }
+{
+    add32(v1z, mul32(inv_a, add32(mul32(w1, dz21), mul32(w2, dz31))))
+}
+
+/// Scalar batch depth interpolation.
+pub fn z_interp_batch_base(
+    v1z: f32, inv_a: f32, dz21: f32, dz31: f32,
+    w1: &[f32], w2: &[f32],
+    z_out: &mut [f32],
+)
+    requires {
+        (length w2.now ≡ length w1.now)
+        × (length z_out.old ≡ length w1.now)
+    }
+    ensures len { length z_out.new ≡ length w1.now }
+    ensures elems {
+        (k : ℕ) → k < length w1.now →
+            specs.clane_f32 z_out.new k ≡ specs.z_interp32_spec
+                v1z inv_a (specs.lane_f32 w1.now k) (specs.lane_f32 w2.now k) dz21 dz31
+    }
+{
+    let n = w1.len();
+    let mut i: usize = 0;
+    'z_base: while i < n {
+        z_out[i] = z_interp_f32_scalar(v1z, inv_a, w1[i], w2[i], dz21, dz31);
+        i += 1;
+    }
+}
+
+/// Squared normal length reusing `dsp_core::dot3_fma32`.
+#[inline(always)]
+pub fn tri_normal_sq_fma32_scalar(nx: f32, ny: f32, nz: f32) -> f32
+    ensures { specs.canonicalize result ≡ specs.normal_sq_fma32_spec nx ny nz }
+{
+    dot3_fma32(nx, ny, nz, nx, ny, nz)
+}
+
+#[test]
+fn test_rust_sloth_base_smoke()
+    panics_only_if { ⊤ }
+{
+    // Right triangle (0,0)-(4,0)-(0,4): orient = 16
+    assert_eq!(orient_f32_scalar(0.0, 0.0, 4.0, 0.0, 0.0, 4.0), 16.0);
+    // Interior point (1,1): w0 = orient((4,0),(0,4),(1,1)) = (-4)*(1)-4*(-3) = 8
+    // w1 = orient((0,4),(0,0),(1,1)) = 4, w2 = orient((0,0),(4,0),(1,1)) = 4; sum = 16
+    let w0 = orient_f32_scalar(4.0, 0.0, 0.0, 4.0, 1.0, 1.0);
+    let w1 = orient_f32_scalar(0.0, 4.0, 0.0, 0.0, 1.0, 1.0);
+    let w2 = orient_f32_scalar(0.0, 0.0, 4.0, 0.0, 1.0, 1.0);
+    assert_eq!(w0 + w1 + w2, 16.0);
+    assert_eq!(edge_inside_scalar(w0, w1, w2), 1u32);
+    assert_eq!(edge_inside_scalar(-1.0, w1, w2), 0u32);
+
+    // Depth interpolation: v1z=1, inv_a=1/16, dz21=2, dz31=4, w1=4, w2=4 => 1 + (8+16)/16 = 2.5
+    assert_eq!(z_interp_f32_scalar(1.0, 0.0625, 4.0, 4.0, 2.0, 4.0), 2.5);
+
+    // Squared normal length: 3^2 + 4^2 + 0^2 = 25
+    assert_eq!(tri_normal_sq_fma32_scalar(3.0, 4.0, 0.0), 25.0);
+
+    // Batch edge step check
+    let dx = [0.0f32, 1.0, 2.0];
+    let mut w0_out = [0.0f32; 3];
+    let mut w1_out = [0.0f32; 3];
+    let mut w2_out = [0.0f32; 3];
+    let mut ins = [0u32; 3];
+    // Start at (1,1) -> w0=8, dw0_dx = 0-4 = -4; w1=4, dw1_dx = 4-0 = 4; w2=4, dw2_dx = 0-0 = 0
+    edge_eval_step_batch_base(8.0, 4.0, 4.0, -4.0, 4.0, 0.0, &dx, &mut w0_out, &mut w1_out, &mut w2_out, &mut ins);
+    assert_eq!(w0_out[0], 8.0);
+    assert_eq!(w0_out[1], 4.0);
+    assert_eq!(w0_out[2], 0.0);
+    assert_eq!(ins[0], 1u32);
+    assert_eq!(ins[2], 1u32);
+}

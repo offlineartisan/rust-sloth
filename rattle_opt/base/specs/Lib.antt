@@ -1,0 +1,51 @@
+-- SPDX-License-Identifier: ISC
+-- Specifications for ecumene/rust-sloth rasterizer kernels (Regime B & Regime C).
+-- Re-exports shared primitives from `@rattle_dsp_proofs//dsp_core` without duplication.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.dsp_core.specs.Dot use dot3_fma32, dot3_q
+pub from Rattle.dsp_core.specs.Geom use cross_q_x, cross_q_y, cross_q_z
+pub from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, zero32
+from RattleIeee.Arithmetic use add, mul, sub
+from RattleIeee.Compare use le
+pub from RattleIeee.Float use Float, binary32, canonicalize
+from reals.Rational.Rat use ℚ, 𝟘, 𝟙, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌
+from std.Bool use cond, ◌&&◌
+
+-- Exact ℚ 2D signed double-area / edge function matching `src/rasterizer.rs:30-32`:
+--   orient(a, b, c) = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+abbrev pub orient_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+orient_q ax ay bx by cx cy =
+    (bx -ℚ ax) *ℚ (cy -ℚ ay) -ℚ (by -ℚ ay) *ℚ (cx -ℚ ax)
+
+-- Exact IEEE-754 binary32 orient matching `src/rasterizer.rs:30-32`.
+abbrev pub orient32_spec : Float → Float → Float → Float → Float → Float → Float
+orient32_spec ax ay bx by cx cy =
+    sub binary32
+        (mul binary32 (sub binary32 bx ax) (sub binary32 cy ay))
+        (mul binary32 (sub binary32 by ay) (sub binary32 cx ax))
+
+-- IEEE-754 binary32 incremental edge-function step along a scanline row:
+--   w(x0 + dx, y) = w_row + dx * dw_dx
+abbrev pub edge_step32_spec : Float → Float → Float → Float
+edge_step32_spec w_row dx dw_dx =
+    add binary32 w_row (mul binary32 dx dw_dx)
+
+-- Inside-triangle half-space test matching `src/rasterizer.rs:75`:
+--   w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0
+abbrev pub edge_inside_flag : Float → Float → Float → ℕ
+edge_inside_flag w0 w1 w2 =
+    let ok = (le zero32 w0 && le zero32 w1) && le zero32 w2 in
+    cond ok 1 0
+
+-- IEEE-754 binary32 depth interpolation matching `src/rasterizer.rs:77-79`:
+--   z = v1z + inv_a * (w1 * dz21 + w2 * dz31)
+abbrev pub z_interp32_spec : Float → Float → Float → Float → Float → Float → Float
+z_interp32_spec v1z inv_a w1 w2 dz21 dz31 =
+    add binary32 v1z
+        (mul binary32 inv_a
+            (add binary32 (mul binary32 w1 dz21) (mul binary32 w2 dz31)))
+
+-- Squared normal length reusing `dsp_core::dot3_fma32`.
+abbrev pub normal_sq_fma32_spec : Float → Float → Float → Float
+normal_sq_fma32_spec nx ny nz = dot3_fma32 nx ny nz nx ny nz

@@ -1,0 +1,7 @@
+-- SPDX-License-Identifier: ISC
+-- Re-export all specifications from `rust_sloth_base` (which re-exports `dsp_core`) — zero duplicates.
+
+pub from Rattle.rust_sloth_base.specs use
+    Float, binary32, canonicalize, clane_f32, cross_q_x, cross_q_y, cross_q_z,
+    dot3_fma32, dot3_q, edge_inside_flag, edge_step32_spec, lane_f32,
+    normal_sq_fma32_spec, orient32_spec, orient_q, z_interp32_spec, zero32

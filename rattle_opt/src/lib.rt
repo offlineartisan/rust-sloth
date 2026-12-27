@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: ISC
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for proved `ecumene/rust-sloth` rasterizer kernels.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_sloth_rattle_edge_eval_base(
+    w0_row: f32, w1_row: f32, w2_row: f32,
+    dw0_dx: f32, dw1_dx: f32, dw2_dx: f32,
+    dx: &[f32],
+    w0_out: &mut [f32],
+    w1_out: &mut [f32],
+    w2_out: &mut [f32],
+    inside_out: &mut [u32],
+)
+    requires {
+        (length w0_out.old ≡ length dx.now)
+        × (length w1_out.old ≡ length dx.now)
+        × (length w2_out.old ≡ length dx.now)
+        × (length inside_out.old ≡ length dx.now)
+    }
+    ensures {
+        (length w0_out.new ≡ length dx.now)
+        × (length w1_out.new ≡ length dx.now)
+        × (length w2_out.new ≡ length dx.now)
+        × (length inside_out.new ≡ length dx.now)
+    }
+{
+    rust_sloth_base::edge_eval_step_batch_base(
+        w0_row, w1_row, w2_row, dw0_dx, dw1_dx, dw2_dx,
+        dx, w0_out, w1_out, w2_out, inside_out,
+    );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_sloth_rattle_edge_eval_opt(
+    w0_row: f32, w1_row: f32, w2_row: f32,
+    dw0_dx: f32, dw1_dx: f32, dw2_dx: f32,
+    dx: &[f32],
+    w0_out: &mut [f32],
+    w1_out: &mut [f32],
+    w2_out: &mut [f32],
+    inside_out: &mut [u32],
+)
+    requires {
+        (length w0_out.old ≡ length dx.now)
+        × (length w1_out.old ≡ length dx.now)
+        × (length w2_out.old ≡ length dx.now)
+        × (length inside_out.old ≡ length dx.now)
+    }
+    ensures {
+        (length w0_out.new ≡ length dx.now)
+        × (length w1_out.new ≡ length dx.now)
+        × (length w2_out.new ≡ length dx.now)
+        × (length inside_out.new ≡ length dx.now)
+    }
+{
+    rust_sloth_opt::edge_eval_step_batch_opt(
+        w0_row, w1_row, w2_row, dw0_dx, dw1_dx, dw2_dx,
+        dx, w0_out, w1_out, w2_out, inside_out,
+    );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_sloth_rattle_z_interp_base(
+    v1z: f32, inv_a: f32, dz21: f32, dz31: f32,
+    w1: &[f32], w2: &[f32],
+    z_out: &mut [f32],
+)
+    requires {
+        (length w2.now ≡ length w1.now)
+        × (length z_out.old ≡ length w1.now)
+    }
+    ensures { length z_out.new ≡ length w1.now }
+{
+    rust_sloth_base::z_interp_batch_base(v1z, inv_a, dz21, dz31, w1, w2, z_out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_sloth_rattle_z_interp_opt(
+    v1z: f32, inv_a: f32, dz21: f32, dz31: f32,
+    w1: &[f32], w2: &[f32],
+    z_out: &mut [f32],
+)
+    requires {
+        (length w2.now ≡ length w1.now)
+        × (length z_out.old ≡ length w1.now)
+    }
+    ensures { length z_out.new ≡ length w1.now }
+{
+    rust_sloth_opt::z_interp_batch_opt(v1z, inv_a, dz21, dz31, w1, w2, z_out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_sloth_rattle_tri_normal_sq_fma(nx: f32, ny: f32, nz: f32) -> f32
+{
+    rust_sloth_opt::tri_normal_sq_fma32_scalar(nx, ny, nz)
+}

@@ -1,0 +1,226 @@
+-- SPDX-License-Identifier: ISC
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Numbers.Simd use bools
+from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, zero32
+from Rattle.dsp_core.specs.Lemmas.Canon use canon
+from Rattle.dsp_core.specs.Lemmas.IntSimdLanes use u_select_lane
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use
+    elem_lane_f32, simd_add_cc, simd_le, simd_mask_bin, simd_mul_cc,
+    splat_lane_eq, u_splat_lane
+use Rattle.rust_sloth_opt.crate.needs
+from Rattle.rust_sloth_opt.specs use edge_inside_flag, edge_step32_spec, z_interp32_spec
+from RattleIeee.Compare use le as fle
+from RattleIeee.Float use canonicalize
+from native.List use elements, get_or, length, length-set, length-zip_with, set
+from std.Bool use cond, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, elements, length-set)
+
+pub edge_step_f32x8-returns {𝓁} : needs.edge_step_f32x8-returns-goal {𝓁}
+edge_step_f32x8-returns known l lt =
+    let hm = simd_mul_cc known.args.dx known.args.dw_dx known.mul.result l known.mul.ensures.value omega omega in
+    let ha = simd_add_cc known.args.w_row known.mul.result known.add.result l known.add.ensures.value omega omega in
+    grind only (canon, hm, ha)
+
+pub edge_inside_f32x8-returns {𝓁} : needs.edge_inside_f32x8-returns-goal {𝓁}
+edge_inside_f32x8-returns known l lt =
+    let h0 = simd_le known.args.vzero known.args.w0 known.simd_le.result l known.simd_le.ensures.value omega omega in
+    let h1 = simd_le known.args.vzero known.args.w1 known.simd_le-2.result l known.simd_le-2.ensures.value omega omega in
+    let h2 = simd_le known.args.vzero known.args.w2 known.simd_le-3.result l known.simd_le-3.ensures.value omega omega in
+    let hl0 = ap length known.simd_le.ensures.value ∙ length-zip_with fle known.args.vzero known.args.w0 in
+    let hl1 = ap length known.simd_le-2.ensures.value ∙ length-zip_with fle known.args.vzero known.args.w1 in
+    let hl2 = ap length known.simd_le-3.ensures.value ∙ length-zip_with fle known.args.vzero known.args.w2 in
+    let hm0 = simd_mask_bin ◌&&◌ known.simd_le.result known.simd_le-2.result known.bitand-m0.result l known.bitand-m0.ensures.value (omega hl0) (omega hl1) in
+    let hlm0 = ap length known.bitand-m0.ensures.value ∙ length-zip_with ◌&&◌ (bools known.simd_le.result) (bools known.simd_le-2.result) in
+    let hm1 = simd_mask_bin ◌&&◌ known.bitand-m0.result known.simd_le-3.result known.bitand-m1.result l known.bitand-m1.ensures.value (omega (hlm0, hl0, hl1)) (omega hl2) in
+    let hlm1 = ap length known.bitand-m1.ensures.value ∙ length-zip_with ◌&&◌ (bools known.bitand-m0.result) (bools known.simd_le-3.result) in
+    let hs = u_select_lane known.bitand-m1.result known.args.u_one known.args.u_zero known.select.result l known.select.ensures.value (omega (hlm1, hlm0, hl0, hl1, hl2)) omega omega in
+    let hz = known.requires.0 l lt in
+    let ho = known.requires.1 l lt in
+    let hze = known.requires.2 l lt in
+    grind only (canon, h0, h1, h2, hm0, hm1, hs, hz, ho, hze)
+
+pub edge_eval_step_batch_opt-edge_opt_main-init {𝓁} : needs.edge_eval_step_batch_opt-edge_opt_main-init-goal {𝓁}
+edge_eval_step_batch_opt-edge_opt_main-init known =
+    ( omega, omega, omega, omega, omega
+    , λ l hl. splat_lane_eq 8 known.args.w0_row known.splat-vw0.result l known.splat-vw0.ensures.value hl
+    , λ l hl. splat_lane_eq 8 known.args.w1_row known.splat-vw1.result l known.splat-vw1.ensures.value hl
+    , λ l hl. splat_lane_eq 8 known.args.w2_row known.splat-vw2.result l known.splat-vw2.ensures.value hl
+    , λ l hl. splat_lane_eq 8 known.args.dw0_dx known.splat-vdw0.result l known.splat-vdw0.ensures.value hl
+    , λ l hl. splat_lane_eq 8 known.args.dw1_dx known.splat-vdw1.result l known.splat-vdw1.ensures.value hl
+    , λ l hl. splat_lane_eq 8 known.args.dw2_dx known.splat-vdw2.result l known.splat-vdw2.ensures.value hl
+    , λ l hl. splat_lane_eq 8 zero32 known.splat-vzero.result l known.splat-vzero.ensures.value hl
+    , λ l hl. u_splat_lane 8 1 l known.splat-u_one.result known.splat-u_one.ensures.value hl
+    , λ l hl. u_splat_lane 8 0 l known.splat-u_zero.result known.splat-u_zero.ensures.value hl
+    , λ k hlt. absurd omega
+    )
+
+pub edge_eval_step_batch_opt-edge_opt_main-preserved {𝓁} : needs.edge_eval_step_batch_opt-edge_opt_main-preserved-goal {𝓁}
+edge_eval_step_batch_opt-edge_opt_main-preserved known =
+    let i = known.edge_opt_main.i in
+    let prev = known.edge_opt_main.invariant.14 in
+    ( omega, omega, omega, omega, omega
+    , known.edge_opt_main.invariant.5
+    , known.edge_opt_main.invariant.6
+    , known.edge_opt_main.invariant.7
+    , known.edge_opt_main.invariant.8
+    , known.edge_opt_main.invariant.9
+    , known.edge_opt_main.invariant.10
+    , known.edge_opt_main.invariant.11
+    , known.edge_opt_main.invariant.12
+    , known.edge_opt_main.invariant.13
+    , λ k hlt.
+        let c : (k < i) ⊎ (i ≤ k) = omega in
+        elim c [
+          | inl lt_i ↦
+              let p = prev k lt_i in
+              ( ap canonicalize (known.store_f32x8.ensures.before k lt_i) ∙ p.0
+              , ap canonicalize (known.store_f32x8-2.ensures.before k lt_i) ∙ p.1
+              , ap canonicalize (known.store_f32x8-3.ensures.before k lt_i) ∙ p.2
+              , known.store_u32x8.ensures.before k lt_i ∙ p.3
+              )
+          | inr ge_i ↦
+              let l = k - i in
+              let hl : l < 8 = omega in
+              let hk : i + l ≡ k = omega only ge_i in
+              let ldx = known.load_f32x8-vdx.ensures.value l hl ∙ ap (lane_f32 known.args.dx.now) hk in
+              let sw0 = known.edge_opt_main.invariant.5 l hl in
+              let sw1 = known.edge_opt_main.invariant.6 l hl in
+              let sw2 = known.edge_opt_main.invariant.7 l hl in
+              let sdw0 = known.edge_opt_main.invariant.8 l hl in
+              let sdw1 = known.edge_opt_main.invariant.9 l hl in
+              let sdw2 = known.edge_opt_main.invariant.10 l hl in
+              let r0 = known.edge_step_f32x8-r0.ensures.value l hl in
+              let r1 = known.edge_step_f32x8-r1.ensures.value l hl in
+              let r2 = known.edge_step_f32x8-r2.ensures.value l hl in
+              let ri = known.edge_inside_f32x8-ins.ensures.value l hl in
+              let hst0 = ap (λ idx. clane_f32 known.borrow-store_f32x8.new idx) (sym hk) ∙ ap canonicalize (known.store_f32x8.ensures.inside l hl) in
+              let hst1 = ap (λ idx. clane_f32 known.borrow-store_f32x8-2.new idx) (sym hk) ∙ ap canonicalize (known.store_f32x8-2.ensures.inside l hl) in
+              let hst2 = ap (λ idx. clane_f32 known.borrow-store_f32x8-3.new idx) (sym hk) ∙ ap canonicalize (known.store_f32x8-3.ensures.inside l hl) in
+              let hsti = ap (λ idx. get_or known.borrow-store_u32x8.new idx 0) (sym hk) ∙ known.store_u32x8.ensures.inside l hl in
+              ( grind_qf only (hst0, r0, sw0, ldx, sdw0)
+              , grind_qf only (hst1, r1, sw1, ldx, sdw1)
+              , grind_qf only (hst2, r2, sw2, ldx, sdw2)
+              , grind only (canon, hsti, ri, r0, r1, r2, sw0, sw1, sw2, ldx, sdw0, sdw1, sdw2)
+              )
+        ]
+    )
+
+pub edge_eval_step_batch_opt-edge_opt_tail-preserved {𝓁} : needs.edge_eval_step_batch_opt-edge_opt_tail-preserved-goal {𝓁}
+edge_eval_step_batch_opt-edge_opt_tail-preserved known =
+    let i = known.edge_opt_tail.i in
+    let prev = known.edge_opt_tail.invariant.5 in
+    let r0 = known.edge_step_f32_scalar-r0.result in
+    let r1 = known.edge_step_f32_scalar-r1.result in
+    let r2 = known.edge_step_f32_scalar-r2.result in
+    let ins = known.edge_inside_scalar-inside_out.result in
+    ( omega
+    , omega (length-set known.edge_opt_tail.w0_out i r0)
+    , omega (length-set known.edge_opt_tail.w1_out i r1)
+    , omega (length-set known.edge_opt_tail.w2_out i r2)
+    , omega (length-set known.edge_opt_tail.inside_out i ins)
+    , λ k hlt.
+        let c : (k < i) ⊎ (k ≡ i) = omega in
+        elim c [
+          | inl lt_i ↦
+              let p = prev k lt_i in
+              ( grind only (elements, p.0, lt_i)
+              , grind only (elements, p.1, lt_i)
+              , grind only (elements, p.2, lt_i)
+              , grind only (elements, p.3, lt_i)
+              )
+          | inr eq_i ↦
+              let h0 : lane_f32 (set known.edge_opt_tail.w0_out i r0) k ≡ r0 =
+                  grind only (elements, eq_i, known.edge_opt_tail.invariant.1, known.edge_opt_tail-test.is) in
+              let h1 : lane_f32 (set known.edge_opt_tail.w1_out i r1) k ≡ r1 =
+                  grind only (elements, eq_i, known.edge_opt_tail.invariant.2, known.edge_opt_tail-test.is) in
+              let h2 : lane_f32 (set known.edge_opt_tail.w2_out i r2) k ≡ r2 =
+                  grind only (elements, eq_i, known.edge_opt_tail.invariant.3, known.edge_opt_tail-test.is) in
+              let hi : get_or (set known.edge_opt_tail.inside_out i ins) k 0 ≡ ins =
+                  grind only (elements, eq_i, known.edge_opt_tail.invariant.4, known.edge_opt_tail-test.is) in
+              let edx = elem_lane_f32 known.args.dx.now i k known.element-dx.value eq_i known.element-dx.is in
+              let s0 = known.edge_step_f32_scalar-r0.ensures.value in
+              let s1 = known.edge_step_f32_scalar-r1.ensures.value in
+              let s2 = known.edge_step_f32_scalar-r2.ensures.value in
+              let si = known.edge_inside_scalar-inside_out.ensures.value in
+              ( grind_qf only (ap canonicalize h0, s0, edx)
+              , grind_qf only (ap canonicalize h1, s1, edx)
+              , grind_qf only (ap canonicalize h2, s2, edx)
+              , grind only (canon, hi, si, s0, s1, s2, edx)
+              )
+        ]
+    )
+
+pub z_interp_f32x8-returns {𝓁} : needs.z_interp_f32x8-returns-goal {𝓁}
+z_interp_f32x8-returns known l lt =
+    let h1 = simd_mul_cc known.args.w1 known.args.dz21 known.mul.result l known.mul.ensures.value omega omega in
+    let h2 = simd_mul_cc known.args.w2 known.args.dz31 known.mul-2.result l known.mul-2.ensures.value omega omega in
+    let ha = simd_add_cc known.mul.result known.mul-2.result known.add.result l known.add.ensures.value omega omega in
+    let hm = simd_mul_cc known.args.inv_a known.add.result known.mul-3.result l known.mul-3.ensures.value omega omega in
+    let hr = simd_add_cc known.args.v1z known.mul-3.result known.add-2.result l known.add-2.ensures.value omega omega in
+    grind only (canon, h1, h2, ha, hm, hr)
+
+pub z_interp_batch_opt-z_opt_main-init {𝓁} : needs.z_interp_batch_opt-z_opt_main-init-goal {𝓁}
+z_interp_batch_opt-z_opt_main-init known =
+    ( omega, omega
+    , λ l hl. splat_lane_eq 8 known.args.v1z known.splat-vv1z.result l known.splat-vv1z.ensures.value hl
+    , λ l hl. splat_lane_eq 8 known.args.inv_a known.splat-vinva.result l known.splat-vinva.ensures.value hl
+    , λ l hl. splat_lane_eq 8 known.args.dz21 known.splat-vdz21.result l known.splat-vdz21.ensures.value hl
+    , λ l hl. splat_lane_eq 8 known.args.dz31 known.splat-vdz31.result l known.splat-vdz31.ensures.value hl
+    , λ k hlt. absurd omega
+    )
+
+pub z_interp_batch_opt-z_opt_main-preserved {𝓁} : needs.z_interp_batch_opt-z_opt_main-preserved-goal {𝓁}
+z_interp_batch_opt-z_opt_main-preserved known =
+    let i = known.z_opt_main.i in
+    let prev = known.z_opt_main.invariant.6 in
+    ( omega, omega
+    , known.z_opt_main.invariant.2
+    , known.z_opt_main.invariant.3
+    , known.z_opt_main.invariant.4
+    , known.z_opt_main.invariant.5
+    , λ k hlt.
+        let c : (k < i) ⊎ (i ≤ k) = omega in
+        elim c [
+          | inl lt_i ↦ ap canonicalize (known.store_f32x8.ensures.before k lt_i) ∙ prev k lt_i
+          | inr ge_i ↦
+              let l = k - i in
+              let hl : l < 8 = omega in
+              let hk : i + l ≡ k = omega only ge_i in
+              let lw1 = known.load_f32x8-vw1.ensures.value l hl ∙ ap (lane_f32 known.args.w1.now) hk in
+              let lw2 = known.load_f32x8-vw2.ensures.value l hl ∙ ap (lane_f32 known.args.w2.now) hk in
+              let sv = known.z_opt_main.invariant.2 l hl in
+              let si = known.z_opt_main.invariant.3 l hl in
+              let sd1 = known.z_opt_main.invariant.4 l hl in
+              let sd2 = known.z_opt_main.invariant.5 l hl in
+              let hr = known.z_interp_f32x8-res.ensures.value l hl in
+              let hst = ap (λ idx. clane_f32 known.borrow-store_f32x8.new idx) (sym hk) ∙ ap canonicalize (known.store_f32x8.ensures.inside l hl) in
+              grind_qf only (hst, hr, sv, si, lw1, lw2, sd1, sd2)
+        ]
+    )
+
+pub z_interp_batch_opt-z_opt_tail-preserved {𝓁} : needs.z_interp_batch_opt-z_opt_tail-preserved-goal {𝓁}
+z_interp_batch_opt-z_opt_tail-preserved known =
+    let i = known.z_opt_tail.i in
+    let prev = known.z_opt_tail.invariant.2 in
+    let zv = known.z_interp_f32_scalar-z_out.result in
+    ( omega
+    , omega (length-set known.z_opt_tail.z_out i zv)
+    , λ k hlt.
+        let c : (k < i) ⊎ (k ≡ i) = omega in
+        elim c [
+          | inl lt_i ↦ grind only (elements, prev k lt_i, lt_i)
+          | inr eq_i ↦
+              let hz : lane_f32 (set known.z_opt_tail.z_out i zv) k ≡ zv =
+                  grind only (elements, eq_i, known.z_opt_tail.invariant.1, known.z_opt_tail-test.is) in
+              let ew1 = elem_lane_f32 known.args.w1.now i k known.element-w1.value eq_i known.element-w1.is in
+              let ew2 = elem_lane_f32 known.args.w2.now i k known.element-w2.value eq_i known.element-w2.is in
+              grind_qf only (ap canonicalize hz, known.z_interp_f32_scalar-z_out.ensures.value, ew1, ew2)
+        ]
+    )

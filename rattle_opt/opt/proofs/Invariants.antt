@@ -1,0 +1,77 @@
+-- SPDX-License-Identifier: ISC
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.rust_sloth_opt.crate.given use
+    edge_eval_step_batch_opt-given,
+    z_interp_batch_opt-given
+from Rattle.rust_sloth_opt.specs use
+    clane_f32, edge_inside_flag, edge_step32_spec, lane_f32, z_interp32_spec
+from native.List use get_or, length
+from std.Path use ◌≡◌
+
+abbrev pub edge_eval_step_batch_opt {𝓁} : edge_eval_step_batch_opt-given {𝓁, _}
+edge_eval_step_batch_opt = record {
+  edge_opt_main = λ now.
+      (now.i ≤ now.n)
+      × (length now.w0_out.old ≡ now.n)
+      × (length now.w1_out.old ≡ now.n)
+      × (length now.w2_out.old ≡ now.n)
+      × (length now.inside_out.old ≡ now.n)
+      × ((l : ℕ) → l < 8 → lane_f32 now.vw0 l ≡ now.w0_row)
+      × ((l : ℕ) → l < 8 → lane_f32 now.vw1 l ≡ now.w1_row)
+      × ((l : ℕ) → l < 8 → lane_f32 now.vw2 l ≡ now.w2_row)
+      × ((l : ℕ) → l < 8 → lane_f32 now.vdw0 l ≡ now.dw0_dx)
+      × ((l : ℕ) → l < 8 → lane_f32 now.vdw1 l ≡ now.dw1_dx)
+      × ((l : ℕ) → l < 8 → lane_f32 now.vdw2 l ≡ now.dw2_dx)
+      × ((l : ℕ) → l < 8 → lane_f32 now.vzero l ≡ Rattle.dsp_core.specs.Lanes.zero32)
+      × ((l : ℕ) → l < 8 → get_or now.u_one l 0 ≡ 1)
+      × ((l : ℕ) → l < 8 → get_or now.u_zero l 0 ≡ 0)
+      × ((k : ℕ) → k < now.i →
+          let r0 = edge_step32_spec now.w0_row (lane_f32 now.dx.now k) now.dw0_dx in
+          let r1 = edge_step32_spec now.w1_row (lane_f32 now.dx.now k) now.dw1_dx in
+          let r2 = edge_step32_spec now.w2_row (lane_f32 now.dx.now k) now.dw2_dx in
+          (clane_f32 now.w0_out.old k ≡ r0)
+          × (clane_f32 now.w1_out.old k ≡ r1)
+          × (clane_f32 now.w2_out.old k ≡ r2)
+          × (get_or now.inside_out.old k 0 ≡ edge_inside_flag r0 r1 r2));
+  edge_opt_main-measure = λ now. now.n - now.i;
+  edge_opt_tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.w0_out.old ≡ now.n)
+      × (length now.w1_out.old ≡ now.n)
+      × (length now.w2_out.old ≡ now.n)
+      × (length now.inside_out.old ≡ now.n)
+      × ((k : ℕ) → k < now.i →
+          let r0 = edge_step32_spec now.w0_row (lane_f32 now.dx.now k) now.dw0_dx in
+          let r1 = edge_step32_spec now.w1_row (lane_f32 now.dx.now k) now.dw1_dx in
+          let r2 = edge_step32_spec now.w2_row (lane_f32 now.dx.now k) now.dw2_dx in
+          (clane_f32 now.w0_out.old k ≡ r0)
+          × (clane_f32 now.w1_out.old k ≡ r1)
+          × (clane_f32 now.w2_out.old k ≡ r2)
+          × (get_or now.inside_out.old k 0 ≡ edge_inside_flag r0 r1 r2));
+  edge_opt_tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub z_interp_batch_opt {𝓁} : z_interp_batch_opt-given {𝓁, _}
+z_interp_batch_opt = record {
+  z_opt_main = λ now.
+      (now.i ≤ now.n)
+      × (length now.z_out.old ≡ now.n)
+      × ((l : ℕ) → l < 8 → lane_f32 now.vv1z l ≡ now.v1z)
+      × ((l : ℕ) → l < 8 → lane_f32 now.vinva l ≡ now.inv_a)
+      × ((l : ℕ) → l < 8 → lane_f32 now.vdz21 l ≡ now.dz21)
+      × ((l : ℕ) → l < 8 → lane_f32 now.vdz31 l ≡ now.dz31)
+      × ((k : ℕ) → k < now.i →
+          clane_f32 now.z_out.old k ≡ z_interp32_spec
+              now.v1z now.inv_a (lane_f32 now.w1.now k) (lane_f32 now.w2.now k) now.dz21 now.dz31);
+  z_opt_main-measure = λ now. now.n - now.i;
+  z_opt_tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.z_out.old ≡ now.n)
+      × ((k : ℕ) → k < now.i →
+          clane_f32 now.z_out.old k ≡ z_interp32_spec
+              now.v1z now.inv_a (lane_f32 now.w1.now k) (lane_f32 now.w2.now k) now.dz21 now.dz31);
+  z_opt_tail-measure = λ now. now.n - now.i;
+}

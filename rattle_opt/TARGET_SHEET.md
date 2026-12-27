@@ -1,0 +1,21 @@
+# Target Sheet: `ecumene/rust-sloth`
+
+- **Upstream repository:** `ecumene/rust-sloth`
+- **Default / PR base branch:** `master` (HEAD `051c559`)
+- **Checkout:** `/home/offlineartisan/code/rattle-scratchpad/rust-sloth`
+- **License:** ISC (`LICENSE.md`, Copyright 2019 ecumene). Permissive; no copyleft headers in `src/`.
+- **AI policy / CONTRIBUTING / DCO / PR template:** No `CONTRIBUTING*`, `AGENTS.md`, `CLAUDE.md`, or `.github/PULL_REQUEST_TEMPLATE*`. No AI ban. No DCO required.
+- **Formatter / CI:** `.github/workflows/build.yml` checks `rustfmt`, `cargo test --verbose`, `clippy`, `cargo build --release`. Do not modify CI.
+- **Open overlapping PRs:** 0 open PRs (scouted).
+- **Target function:** `src/rasterizer.rs:48-93` (`draw_triangle`) and caller `src/rasterizer.rs:39-46` (`draw_mesh`)
+- **Shipped callers:** `src/main.rs:82` -> `draw_mesh` -> `draw_triangle`
+- **Contract regime:**
+  - `Regime C` (exact `ℚ` algebraic identities):
+    - `orient(v2,v3,p) + orient(v3,v1,p) + orient(v1,v2,p) == orient(v1,v2,v3)` (barycentric sum)
+    - `cross_q_z(v2 - v1, v3 - v1) == orient(v1,v2,v3)` (reuses `Rattle.dsp_core.specs.Geom.cross_q_z`)
+    - `orient(a, b, (x + dx, y + dy)) == orient(a, b, (x, y)) + dx*(a.y - b.y) + dy*(b.x - a.x)` (incremental edge stepping)
+    - `nz * (w0 + w1 + w2) == nz * area2` (shade simplification `pixel_shade = normal_z` when `area2 != 0`)
+  - `Regime B` (0-ULP IEEE-754 parity in `rattle_opt`):
+    - AVX2 `f32x8` `edge_eval_step_batch_opt` and `z_interp_batch_opt` vs scalar `//base` specs.
+    - `tri_normal_sq_fma32_scalar` reusing `dsp_core::dot3_fma32`.
+- **Separate bug noted (out of scope for this perf PR):** `src/geometry.rs:85-88` initializes `bounding_box` to `(0,0,0)` instead of `f32::MAX`/`f32::MIN`.

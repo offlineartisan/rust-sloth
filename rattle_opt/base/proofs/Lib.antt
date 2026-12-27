@@ -1,0 +1,138 @@
+-- SPDX-License-Identifier: ISC
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.dsp_core.specs.Geom use cross_q_z
+from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32
+from Rattle.dsp_core.specs.Lemmas.Canon use canon
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use elem_lane_f32
+use Rattle.rust_sloth_base.crate.needs
+from Rattle.rust_sloth_base.specs use
+    edge_inside_flag, edge_step32_spec, orient_q, z_interp32_spec
+from RattleFloats.Solve.Rat use alike, atom as qatom, ring
+from RattleIeee.Float use canonicalize
+from native.List use elements, get_or, length-set, set
+from reals.Rational.Rat use ℚ, 𝟘, 𝟙, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, elements, length-set)
+
+-- ============================================================================
+-- Regime C: Exact ℚ algebraic proofs justifying `src/rasterizer.rs` transforms
+-- (0 axioms, reuses `Rattle.dsp_core.specs.Geom.cross_q_z`).
+-- ============================================================================
+
+-- Barycentric partition identity: w0 + w1 + w2 == orient(v1, v2, v3) for every point p.
+pub orient_sum_eq_area_q :
+    (v1x v1y v2x v2y v3x v3y px py : ℚ)
+    → (orient_q v2x v2y v3x v3y px py +ℚ orient_q v3x v3y v1x v1y px py)
+        +ℚ orient_q v1x v1y v2x v2y px py
+      ≡ orient_q v1x v1y v2x v2y v3x v3y
+orient_sum_eq_area_q v1x v1y v2x v2y v3x v3y px py = ring (reify qatom) unfold alike in tt
+
+-- Normal z-component equals signed triangle double-area: cross_q_z(v2 - v1, v3 - v1) == orient(v1, v2, v3).
+pub cross_z_eq_orient_q :
+    (v1x v1y v1z v2x v2y v2z v3x v3y v3z : ℚ)
+    → cross_q_z (v2x -ℚ v1x) (v2y -ℚ v1y) (v2z -ℚ v1z) (v3x -ℚ v1x) (v3y -ℚ v1y) (v3z -ℚ v1z)
+      ≡ orient_q v1x v1y v2x v2y v3x v3y
+cross_z_eq_orient_q v1x v1y v1z v2x v2y v2z v3x v3y v3z = ring (reify qatom) unfold alike in tt
+
+-- Cleared-denominator shade simplification:
+--   nz * (w0 + w1 + w2) - nz * orient(v1, v2, v3) == 0
+-- Justifies replacing `dist_triangle.normal().z * a * (w0 + w1 + w2)` with hoisted `normal_z` when `area2 != 0`.
+pub shade_cleared_q :
+    (nz v1x v1y v2x v2y v3x v3y px py : ℚ)
+    → nz *ℚ ((orient_q v2x v2y v3x v3y px py +ℚ orient_q v3x v3y v1x v1y px py)
+              +ℚ orient_q v1x v1y v2x v2y px py)
+        -ℚ nz *ℚ orient_q v1x v1y v2x v2y v3x v3y
+      ≡ 𝟘
+shade_cleared_q nz v1x v1y v2x v2y v3x v3y px py = ring (reify qatom) unfold alike in tt
+
+-- Incremental edge-function stepping identities (exact over ℚ):
+pub orient_step_dx_q :
+    (ax ay bx by px py : ℚ)
+    → orient_q ax ay bx by (px +ℚ 𝟙) py -ℚ orient_q ax ay bx by px py ≡ ay -ℚ by
+orient_step_dx_q ax ay bx by px py = ring (reify qatom) unfold alike in tt
+
+pub orient_step_dy_q :
+    (ax ay bx by px py : ℚ)
+    → orient_q ax ay bx by px (py +ℚ 𝟙) -ℚ orient_q ax ay bx by px py ≡ bx -ℚ ax
+orient_step_dy_q ax ay bx by px py = ring (reify qatom) unfold alike in tt
+
+pub orient_step_xy_q :
+    (ax ay bx by px py dx dy : ℚ)
+    → orient_q ax ay bx by (px +ℚ dx) (py +ℚ dy)
+      ≡ (orient_q ax ay bx by px py +ℚ dx *ℚ (ay -ℚ by)) +ℚ dy *ℚ (bx -ℚ ax)
+orient_step_xy_q ax ay bx by px py dx dy = ring (reify qatom) unfold alike in tt
+
+-- ============================================================================
+-- Regime B: Loop preservation for scalar base kernels
+-- ============================================================================
+
+pub edge_eval_step_batch_base-edge_base-preserved {𝓁} : needs.edge_eval_step_batch_base-edge_base-preserved-goal {𝓁}
+edge_eval_step_batch_base-edge_base-preserved known =
+    let i = known.edge_base.i in
+    let prev = known.edge_base.invariant.5 in
+    let w0 = known.edge_step_f32_scalar-w0.result in
+    let w1 = known.edge_step_f32_scalar-w1.result in
+    let w2 = known.edge_step_f32_scalar-w2.result in
+    let ins = known.edge_inside_scalar-inside_out.result in
+    ( omega
+    , omega (length-set known.edge_base.w0_out i w0)
+    , omega (length-set known.edge_base.w1_out i w1)
+    , omega (length-set known.edge_base.w2_out i w2)
+    , omega (length-set known.edge_base.inside_out i ins)
+    , λ k hlt.
+        let c : (k < i) ⊎ (k ≡ i) = omega in
+        elim c [
+          | inl lt_i ↦
+              let p = prev k lt_i in
+              ( grind only (elements, p.0, lt_i)
+              , grind only (elements, p.1, lt_i)
+              , grind only (elements, p.2, lt_i)
+              , grind only (elements, p.3, lt_i)
+              )
+          | inr eq_i ↦
+              let h0 : lane_f32 (set known.edge_base.w0_out i w0) k ≡ w0 =
+                  grind only (elements, eq_i, known.edge_base.invariant.1, known.edge_base-test.is) in
+              let h1 : lane_f32 (set known.edge_base.w1_out i w1) k ≡ w1 =
+                  grind only (elements, eq_i, known.edge_base.invariant.2, known.edge_base-test.is) in
+              let h2 : lane_f32 (set known.edge_base.w2_out i w2) k ≡ w2 =
+                  grind only (elements, eq_i, known.edge_base.invariant.3, known.edge_base-test.is) in
+              let hi : get_or (set known.edge_base.inside_out i ins) k 0 ≡ ins =
+                  grind only (elements, eq_i, known.edge_base.invariant.4, known.edge_base-test.is) in
+              let edx = elem_lane_f32 known.args.dx.now i k known.element-dx.value eq_i known.element-dx.is in
+              let s0 = known.edge_step_f32_scalar-w0.ensures.value in
+              let s1 = known.edge_step_f32_scalar-w1.ensures.value in
+              let s2 = known.edge_step_f32_scalar-w2.ensures.value in
+              let si = known.edge_inside_scalar-inside_out.ensures.value in
+              ( grind_qf only (ap canonicalize h0, s0, edx)
+              , grind_qf only (ap canonicalize h1, s1, edx)
+              , grind_qf only (ap canonicalize h2, s2, edx)
+              , grind only (canon, hi, si, s0, s1, s2, edx)
+              )
+        ]
+    )
+
+pub z_interp_batch_base-z_base-preserved {𝓁} : needs.z_interp_batch_base-z_base-preserved-goal {𝓁}
+z_interp_batch_base-z_base-preserved known =
+    let i = known.z_base.i in
+    let prev = known.z_base.invariant.2 in
+    let zv = known.z_interp_f32_scalar-z_out.result in
+    ( omega
+    , omega (length-set known.z_base.z_out i zv)
+    , λ k hlt.
+        let c : (k < i) ⊎ (k ≡ i) = omega in
+        elim c [
+          | inl lt_i ↦ grind only (elements, prev k lt_i, lt_i)
+          | inr eq_i ↦
+              let hz : lane_f32 (set known.z_base.z_out i zv) k ≡ zv =
+                  grind only (elements, eq_i, known.z_base.invariant.1, known.z_base-test.is) in
+              let ew1 = elem_lane_f32 known.args.w1.now i k known.element-w1.value eq_i known.element-w1.is in
+              let ew2 = elem_lane_f32 known.args.w2.now i k known.element-w2.value eq_i known.element-w2.is in
+              grind_qf only (ap canonicalize hz, known.z_interp_f32_scalar-z_out.ensures.value, ew1, ew2)
+        ]
+    )

@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: ISC
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.rust_sloth_base.crate.given use
+    edge_eval_step_batch_base-given,
+    z_interp_batch_base-given
+from Rattle.rust_sloth_base.specs use
+    clane_f32, edge_inside_flag, edge_step32_spec, lane_f32, z_interp32_spec
+from native.List use get_or, length
+from std.Path use ◌≡◌
+
+abbrev pub edge_eval_step_batch_base {𝓁} : edge_eval_step_batch_base-given {𝓁, _}
+edge_eval_step_batch_base = record {
+  edge_base = λ now.
+      (now.i ≤ now.n)
+      × (length now.w0_out.old ≡ now.n)
+      × (length now.w1_out.old ≡ now.n)
+      × (length now.w2_out.old ≡ now.n)
+      × (length now.inside_out.old ≡ now.n)
+      × ((k : ℕ) → k < now.i →
+          let r0 = edge_step32_spec now.w0_row (lane_f32 now.dx.now k) now.dw0_dx in
+          let r1 = edge_step32_spec now.w1_row (lane_f32 now.dx.now k) now.dw1_dx in
+          let r2 = edge_step32_spec now.w2_row (lane_f32 now.dx.now k) now.dw2_dx in
+          (clane_f32 now.w0_out.old k ≡ r0)
+          × (clane_f32 now.w1_out.old k ≡ r1)
+          × (clane_f32 now.w2_out.old k ≡ r2)
+          × (get_or now.inside_out.old k 0 ≡ edge_inside_flag r0 r1 r2));
+  edge_base-measure = λ now. now.n - now.i;
+}
+
+abbrev pub z_interp_batch_base {𝓁} : z_interp_batch_base-given {𝓁, _}
+z_interp_batch_base = record {
+  z_base = λ now.
+      (now.i ≤ now.n)
+      × (length now.z_out.old ≡ now.n)
+      × ((k : ℕ) → k < now.i →
+          clane_f32 now.z_out.old k ≡ z_interp32_spec
+              now.v1z now.inv_a (lane_f32 now.w1.now k) (lane_f32 now.w2.now k) now.dz21 now.dz31);
+  z_base-measure = λ now. now.n - now.i;
+}

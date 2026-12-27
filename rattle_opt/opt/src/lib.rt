@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: ISC
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally proved (`#![total]`, `proved = True`, 0 axioms, 0 `unsafe`) AVX2 `f32x8`
+//! rasterizer kernels proved 0-ULP bit-exact against `rust_sloth_base` specs.
+
+use core::simd::prelude::*;
+use dsp_core::{load_f32x8, store_f32x8, store_u32x8};
+use rust_sloth_base::{edge_inside_scalar, edge_step_f32_scalar, z_interp_f32_scalar};
+pub use rust_sloth_base::tri_normal_sq_fma32_scalar;
+
+ghost { from native.List use get_or };
+
+#[inline(always)]
+fn edge_step_f32x8(w_row: f32x8, dx: f32x8, dw_dx: f32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 →
+            specs.clane_f32 result l ≡ specs.edge_step32_spec
+                (specs.lane_f32 w_row l) (specs.lane_f32 dx l) (specs.lane_f32 dw_dx l)
+    }
+{
+    w_row + dx * dw_dx
+}
+
+#[inline(always)]
+fn edge_inside_f32x8(
+    w0: f32x8, w1: f32x8, w2: f32x8,
+    vzero: f32x8, u_one: u32x8, u_zero: u32x8,
+) -> u32x8
+    requires {
+        ((l : ℕ) → l < 8 → specs.lane_f32 vzero l ≡ specs.zero32)
+        × ((l : ℕ) → l < 8 → get_or u_one l 0 ≡ 1)
+        × ((l : ℕ) → l < 8 → get_or u_zero l 0 ≡ 0)
+    }
+    ensures {
+        (l : ℕ) → l < 8 →
+            get_or result l 0 ≡ specs.edge_inside_flag
+                (specs.lane_f32 w0 l) (specs.lane_f32 w1 l) (specs.lane_f32 w2 l)
+    }
+{
+    let m0 = vzero.simd_le(w0) & vzero.simd_le(w1);
+    let m1 = m0 & vzero.simd_le(w2);
+    m1.select(u_one, u_zero)
+}
+
+/// AVX2 `f32x8` batch incremental edge evaluation + inside-triangle mask.
+#[inline(never)]
+pub fn edge_eval_step_batch_opt(
+    w0_row: f32, w1_row: f32, w2_row: f32,
+    dw0_dx: f32, dw1_dx: f32, dw2_dx: f32,
+    dx: &[f32],
+    w0_out: &mut [f32],
+    w1_out: &mut [f32],
+    w2_out: &mut [f32],
+    inside_out: &mut [u32],
+)
+    requires {
+        (length w0_out.old ≡ length dx.now)
+        × (length w1_out.old ≡ length dx.now)
+        × (length w2_out.old ≡ length dx.now)
+        × (length inside_out.old ≡ length dx.now)
+    }
+    ensures len0 { length w0_out.new ≡ length dx.now }
+    ensures len1 { length w1_out.new ≡ length dx.now }
+    ensures len2 { length w2_out.new ≡ length dx.now }
+    ensures leni { length inside_out.new ≡ length dx.now }
+    ensures elems {
+        (k : ℕ) → k < length dx.now →
+            let r0 = specs.edge_step32_spec w0_row (specs.lane_f32 dx.now k) dw0_dx in
+            let r1 = specs.edge_step32_spec w1_row (specs.lane_f32 dx.now k) dw1_dx in
+            let r2 = specs.edge_step32_spec w2_row (specs.lane_f32 dx.now k) dw2_dx in
+            (specs.clane_f32 w0_out.new k ≡ r0)
+            × (specs.clane_f32 w1_out.new k ≡ r1)
+            × (specs.clane_f32 w2_out.new k ≡ r2)
+            × (get_or inside_out.new k 0 ≡ specs.edge_inside_flag r0 r1 r2)
+    }
+{
+    let n = dx.len();
+    let vw0 = f32x8::splat(w0_row);
+    let vw1 = f32x8::splat(w1_row);
+    let vw2 = f32x8::splat(w2_row);
+    let vdw0 = f32x8::splat(dw0_dx);
+    let vdw1 = f32x8::splat(dw1_dx);
+    let vdw2 = f32x8::splat(dw2_dx);
+    let vzero = f32x8::splat(0.0_f32);
+    let u_one = u32x8::splat(1u32);
+    let u_zero = u32x8::splat(0u32);
+    let mut i: usize = 0;
+    'edge_opt_main: while i + 8 <= n {
+        let vdx = load_f32x8(dx, i);
+        let r0 = edge_step_f32x8(vw0, vdx, vdw0);
+        let r1 = edge_step_f32x8(vw1, vdx, vdw1);
+        let r2 = edge_step_f32x8(vw2, vdx, vdw2);
+        let ins = edge_inside_f32x8(r0, r1, r2, vzero, u_one, u_zero);
+        store_f32x8(w0_out, i, r0);
+        store_f32x8(w1_out, i, r1);
+        store_f32x8(w2_out, i, r2);
+        store_u32x8(inside_out, i, ins);
+        i += 8;
+    }
+    'edge_opt_tail: while i < n {
+        let d = dx[i];
+        let r0 = edge_step_f32_scalar(w0_row, d, dw0_dx);
+        let r1 = edge_step_f32_scalar(w1_row, d, dw1_dx);
+        let r2 = edge_step_f32_scalar(w2_row, d, dw2_dx);
+        w0_out[i] = r0;
+        w1_out[i] = r1;
+        w2_out[i] = r2;
+        inside_out[i] = edge_inside_scalar(r0, r1, r2);
+        i += 1;
+    }
+}
+
+#[inline(always)]
+fn z_interp_f32x8(
+    v1z: f32x8, inv_a: f32x8, w1: f32x8, w2: f32x8, dz21: f32x8, dz31: f32x8,
+) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 →
+            specs.clane_f32 result l ≡ specs.z_interp32_spec
+                (specs.lane_f32 v1z l) (specs.lane_f32 inv_a l)
+                (specs.lane_f32 w1 l) (specs.lane_f32 w2 l)
+                (specs.lane_f32 dz21 l) (specs.lane_f32 dz31 l)
+    }
+{
+    v1z + inv_a * (w1 * dz21 + w2 * dz31)
+}
+
+/// AVX2 `f32x8` batch depth interpolation.
+#[inline(never)]
+pub fn z_interp_batch_opt(
+    v1z: f32, inv_a: f32, dz21: f32, dz31: f32,
+    w1: &[f32], w2: &[f32],
+    z_out: &mut [f32],
+)
+    requires {
+        (length w2.now ≡ length w1.now)
+        × (length z_out.old ≡ length w1.now)
+    }
+    ensures len { length z_out.new ≡ length w1.now }
+    ensures elems {
+        (k : ℕ) → k < length w1.now →
+            specs.clane_f32 z_out.new k ≡ specs.z_interp32_spec
+                v1z inv_a (specs.lane_f32 w1.now k) (specs.lane_f32 w2.now k) dz21 dz31
+    }
+{
+    let n = w1.len();
+    let vv1z = f32x8::splat(v1z);
+    let vinva = f32x8::splat(inv_a);
+    let vdz21 = f32x8::splat(dz21);
+    let vdz31 = f32x8::splat(dz31);
+    let mut i: usize = 0;
+    'z_opt_main: while i + 8 <= n {
+        let vw1 = load_f32x8(w1, i);
+        let vw2 = load_f32x8(w2, i);
+        let res = z_interp_f32x8(vv1z, vinva, vw1, vw2, vdz21, vdz31);
+        store_f32x8(z_out, i, res);
+        i += 8;
+    }
+    'z_opt_tail: while i < n {
+        z_out[i] = z_interp_f32_scalar(v1z, inv_a, w1[i], w2[i], dz21, dz31);
+        i += 1;
+    }
+}
+
+#[test]
+fn test_rust_sloth_opt_parity()
+    panics_only_if { ⊤ }
+{
+    let dx = [0.0f32, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
+    let mut w0_b = [0.0f32; 11];
+    let mut w1_b = [0.0f32; 11];
+    let mut w2_b = [0.0f32; 11];
+    let mut in_b = [0u32; 11];
+    let mut w0_o = [0.0f32; 11];
+    let mut w1_o = [0.0f32; 11];
+    let mut w2_o = [0.0f32; 11];
+    let mut in_o = [0u32; 11];
+    rust_sloth_base::edge_eval_step_batch_base(
+        16.0, 2.0, 4.0, -4.0, 4.0, 0.0, &dx, &mut w0_b, &mut w1_b, &mut w2_b, &mut in_b,
+    );
+    edge_eval_step_batch_opt(
+        16.0, 2.0, 4.0, -4.0, 4.0, 0.0, &dx, &mut w0_o, &mut w1_o, &mut w2_o, &mut in_o,
+    );
+    assert_eq!(w0_b[0].to_bits(), w0_o[0].to_bits());
+    assert_eq!(w0_b[4].to_bits(), w0_o[4].to_bits());
+    assert_eq!(w0_b[7].to_bits(), w0_o[7].to_bits());
+    assert_eq!(w0_b[8].to_bits(), w0_o[8].to_bits());
+    assert_eq!(w0_b[10].to_bits(), w0_o[10].to_bits());
+    assert_eq!(w1_b[0].to_bits(), w1_o[0].to_bits());
+    assert_eq!(w1_b[7].to_bits(), w1_o[7].to_bits());
+    assert_eq!(w1_b[10].to_bits(), w1_o[10].to_bits());
+    assert_eq!(w2_b[0].to_bits(), w2_o[0].to_bits());
+    assert_eq!(w2_b[7].to_bits(), w2_o[7].to_bits());
+    assert_eq!(w2_b[10].to_bits(), w2_o[10].to_bits());
+    assert_eq!(in_b[0], in_o[0]);
+    assert_eq!(in_b[4], in_o[4]);
+    assert_eq!(in_b[7], in_o[7]);
+    assert_eq!(in_b[8], in_o[8]);
+    assert_eq!(in_b[10], in_o[10]);
+
+    let mut zb = [0.0f32; 11];
+    let mut zo = [0.0f32; 11];
+    rust_sloth_base::z_interp_batch_base(1.0, 0.0625, 2.0, 4.0, &w1_b, &w2_b, &mut zb);
+    z_interp_batch_opt(1.0, 0.0625, 2.0, 4.0, &w1_o, &w2_o, &mut zo);
+    assert_eq!(zb[0].to_bits(), zo[0].to_bits());
+    assert_eq!(zb[4].to_bits(), zo[4].to_bits());
+    assert_eq!(zb[7].to_bits(), zo[7].to_bits());
+    assert_eq!(zb[8].to_bits(), zo[8].to_bits());
+    assert_eq!(zb[10].to_bits(), zo[10].to_bits());
+}
