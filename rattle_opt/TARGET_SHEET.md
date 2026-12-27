@@ -2,7 +2,7 @@
 
 - **Upstream repository:** `ecumene/rust-sloth`
 - **Default / PR base branch:** `master` (HEAD `051c559`)
-- **Checkout:** `/home/offlineartisan/code/rattle-scratchpad/rust-sloth`
+- **Checkout:** `<repo>`
 - **License:** ISC (`LICENSE.md`, Copyright 2019 ecumene). Permissive; no copyleft headers in `src/`.
 - **AI policy / CONTRIBUTING / DCO / PR template:** No `CONTRIBUTING*`, `AGENTS.md`, `CLAUDE.md`, or `.github/PULL_REQUEST_TEMPLATE*`. No AI ban. No DCO required.
 - **Formatter / CI:** `.github/workflows/build.yml` checks `rustfmt`, `cargo test --verbose`, `clippy`, `cargo build --release`. Do not modify CI.
